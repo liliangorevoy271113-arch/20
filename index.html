@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="he">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>משחק חללית</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      direction: rtl;
+      font-family: Arial, sans-serif;
+      background: radial-gradient(circle at top, #071b2d 0%, #02050d 100%);
+      color: #fff;
+      overflow: hidden;
+    }
+
+    #game-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      gap: 12px;
+      padding: 16px;
+      box-sizing: border-box;
+    }
+
+    #gameCanvas {
+      background: linear-gradient(180deg, rgba(16,34,61,1) 0%, rgba(1,8,21,1) 100%);
+      border: 4px solid #3da5ff;
+      border-radius: 20px;
+      box-shadow: 0 0 35px rgba(61, 165, 255, 0.4);
+      width: 100%;
+      max-width: 700px;
+      height: 550px;
+    }
+
+    .info {
+      text-align: center;
+      max-width: 700px;
+      line-height: 1.6;
+    }
+
+    .small {
+      opacity: 0.8;
+      font-size: 0.95rem;
+    }
+
+    #restartButton {
+      display: none;
+      margin-top: 10px;
+      padding: 10px 18px;
+      border: none;
+      border-radius: 12px;
+      background: #3da5ff;
+      color: #fff;
+      font-size: 16px;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(61, 165, 255, 0.35);
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+
+    #restartButton:hover {
+      transform: translateY(-2px);
+      background: #66c2ff;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <h1>משחק חללית</h1>
+    <canvas id="gameCanvas" width="700" height="550"></canvas>
+    <div class="info">
+      <div>הזיזו את החללית עם <strong>← →</strong> או <strong>A D</strong>.</div>
+      <div>לחצו <strong>Space</strong> לירות כדור.</div>
+      <div class="small">הכדורים נופלים מלמעלה. תפסו אותם עם היריות לפני שהם יגיעו לתחתית.</div>
+      <div class="small">אם חללית תתנגש בכדור נופל או אם כדור יגיע לתחתית - המשחק נגמר.</div>
+    </div>
+    <button id="restartButton">התחל מחדש</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const width = canvas.width;
+    const height = canvas.height;
+
+    const ship = {
+      x: width / 2 - 25,
+      y: height - 70,
+      width: 50,
+      height: 45,
+      speed: 6,
+      color: '#76d7ff',
+      vx: 0
+    };
+
+    const bullets = [];
+    const enemies = [];
+    let score = 0;
+    let gameOver = false;
+    let frameCount = 0;
+    let spawnInterval = 110;
+    const restartButton = document.getElementById('restartButton');
+
+    const stars = [];
+    const starCount = 90;
+
+    const keys = {
+      left: false,
+      right: false,
+      fire: false
+    };
+
+    function createStars() {
+      for (let i = 0; i < starCount; i++) {
+        stars.push({
+          x: Math.random() * width,
+          y: Math.random() * height,
+          radius: 1 + Math.random() * 1.8,
+          speed: 0.3 + Math.random() * 0.6
+        });
+      }
+    }
+
+    function drawShip() {
+      ctx.fillStyle = ship.color;
+      ctx.beginPath();
+      ctx.moveTo(ship.x + ship.width / 2, ship.y);
+      ctx.lineTo(ship.x + ship.width, ship.y + ship.height);
+      ctx.lineTo(ship.x, ship.y + ship.height);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(ship.x + ship.width * 0.35, ship.y + ship.height * 0.3, ship.width * 0.3, ship.height * 0.5);
+    }
+
+    function drawBullet(bullet) {
+      ctx.fillStyle = '#ffdc73';
+      ctx.beginPath();
+      ctx.arc(bullet.x, bullet.y, bullet.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawEnemy(enemy) {
+      ctx.fillStyle = enemy.color;
+      ctx.beginPath();
+      ctx.arc(enemy.x, enemy.y, enemy.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    function drawHUD() {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '20px Arial';
+      ctx.fillText('נקודות: ' + score, 16, 28);
+      if (gameOver) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
+        ctx.fillRect(0, 0, width, height);
+        ctx.fillStyle = '#ff6b6b';
+        ctx.font = 'bold 44px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('המשחק נגמר', width / 2, height / 2 - 20);
+        ctx.font = '24px Arial';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('לחצו על כפתור התחלה מחדש', width / 2, height / 2 + 20);
+      }
+    }
+
+    function updateShip() {
+      ship.vx = 0;
+      if (keys.left) ship.vx = -ship.speed;
+      if (keys.right) ship.vx = ship.speed;
+      ship.x += ship.vx;
+      if (ship.x < 0) ship.x = 0;
+      if (ship.x + ship.width > width) ship.x = width - ship.width;
+    }
+
+    function updateBullets() {
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const bullet = bullets[i];
+        bullet.y -= bullet.speed;
+        if (bullet.y + bullet.radius < 0) {
+          bullets.splice(i, 1);
+          continue;
+        }
+
+        for (let j = enemies.length - 1; j >= 0; j--) {
+          const enemy = enemies[j];
+          const dx = bullet.x - enemy.x;
+          const dy = bullet.y - enemy.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < bullet.radius + enemy.radius) {
+            enemies.splice(j, 1);
+            bullets.splice(i, 1);
+            score += 10;
+            break;
+          }
+        }
+      }
+    }
+
+    function updateEnemies() {
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const enemy = enemies[i];
+        enemy.y += enemy.speed;
+        if (enemy.y - enemy.radius > height) {
+          gameOver = true;
+          return;
+        }
+
+        const dx = (ship.x + ship.width / 2) - enemy.x;
+        const dy = (ship.y + ship.height / 2) - enemy.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < enemy.radius + Math.max(ship.width, ship.height) * 0.45) {
+          gameOver = true;
+          return;
+        }
+      }
+    }
+
+    function spawnEnemy() {
+      const radius = 16 + Math.random() * 12;
+      const x = radius + Math.random() * (width - 2 * radius);
+      const y = -radius;
+      const speed = 1.0 + Math.random() * 0.9 + score * 0.002;
+      enemies.push({ x, y, radius, speed, color: '#ff6b6b' });
+    }
+
+    function resetGame() {
+      score = 0;
+      gameOver = false;
+      frameCount = 0;
+      spawnInterval = 110;
+      bullets.length = 0;
+      enemies.length = 0;
+      ship.x = width / 2 - ship.width / 2;
+      restartButton.style.display = 'none';
+      gameLoop();
+    }
+
+    function fireBullet(x, y, radius, speed) {
+      bullets.push({ x, y, radius, speed });
+    }
+
+    function shoot() {
+      if (gameOver) return;
+      fireBullet(ship.x + ship.width / 2, ship.y, 6, 9);
+    }
+
+    function autoShoot() {
+      if (gameOver) return;
+      fireBullet(ship.x + ship.width / 2, ship.y, 4, 10);
+    }
+
+    setInterval(autoShoot, 500);
+
+    function gameLoop() {
+      if (gameOver) {
+        drawHUD();
+        restartButton.style.display = 'inline-block';
+        return;
+      }
+
+      ctx.clearRect(0, 0, width, height);
+      frameCount++;
+      if (frameCount % spawnInterval === 0) {
+        spawnEnemy();
+        if (spawnInterval > 60) spawnInterval -= 1;
+      }
+
+      stars.forEach((star) => {
+        star.y += star.speed;
+        if (star.y > height) {
+          star.y = 0;
+          star.x = Math.random() * width;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = 0.8;
+        ctx.beginPath();
+        ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+
+      updateShip();
+      updateBullets();
+      updateEnemies();
+
+      drawShip();
+      bullets.forEach(drawBullet);
+      enemies.forEach(drawEnemy);
+      drawHUD();
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    window.addEventListener('keydown', (event) => {
+      if (event.code === 'ArrowLeft' || event.key.toLowerCase() === 'a') keys.left = true;
+      if (event.code === 'ArrowRight' || event.key.toLowerCase() === 'd') keys.right = true;
+      if (event.code === 'Space') {
+        if (!keys.fire) {
+          shoot();
+          keys.fire = true;
+        }
+      }
+    });
+
+    window.addEventListener('keyup', (event) => {
+      if (event.code === 'ArrowLeft' || event.key.toLowerCase() === 'a') keys.left = false;
+      if (event.code === 'ArrowRight' || event.key.toLowerCase() === 'd') keys.right = false;
+      if (event.code === 'Space') keys.fire = false;
+    });
+
+    let isDraggingShip = false;
+
+    function isPointerOnShip(x, y) {
+      return x >= ship.x && x <= ship.x + ship.width && y >= ship.y && y <= ship.y + ship.height;
+    }
+
+    canvas.addEventListener('pointerdown', (event) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      if (isPointerOnShip(x, y)) {
+        isDraggingShip = true;
+      }
+    });
+
+    canvas.addEventListener('pointermove', (event) => {
+      if (!isDraggingShip) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      ship.x = x - ship.width / 2;
+      if (ship.x < 0) ship.x = 0;
+      if (ship.x + ship.width > width) ship.x = width - ship.width;
+    });
+
+    window.addEventListener('pointerup', () => {
+      isDraggingShip = false;
+    });
+
+    restartButton.addEventListener('click', resetGame);
+
+    createStars();
+    gameLoop();
+  </script>
+</body>
+</html>
